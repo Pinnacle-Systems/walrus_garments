@@ -374,6 +374,7 @@ async function getOne(id, isReturnBalanceInwardItems) {
                     discountType: true,
                     discountValue: true,
                     taxPercent: true,
+                    taxMethod: true,
                     Size: true,
                     designId: true,
                     gaugeId: true,
@@ -1326,6 +1327,7 @@ async function createDirectInwardReturnItems(tx, directInwardOrReturnId, directI
                 noOfBags: item["noOfBags"] ? parseInt(item["noOfBags"]) : 0,
                 poItemsId: item["poItemsId"] ? parseInt(item["poItemsId"]) : undefined,
                 taxPercent: item["taxPercent"] ? parseFloat(item["taxPercent"]) : 0,
+                taxMethod: item["taxMethod"] ? String(item["taxMethod"]) : undefined,
                 poQty: item["poQty"] ? parseFloat(item["poQty"]) : 0,
 
 
@@ -1483,6 +1485,8 @@ async function updateOrCreate(tx, item, directInwardOrReturnId, poType, poInward
                 price: item["price"] ? parseFloat(item["price"]) : undefined,
                 sectionId: item["sectionId"] ? parseFloat(item["sectionId"]) : undefined,
                 barcode: item["barcode"] ? item["barcode"] : undefined,
+                taxPercent: item["taxPercent"] ? parseFloat(item["taxPercent"]) : 0,
+                taxMethod: item["taxMethod"] ? String(item["taxMethod"]) : undefined,
 
                 field1: item["field1"] ? (item["field1"]) : undefined,
                 field2: item["field2"] ? (item["field2"]) : undefined,
@@ -1520,6 +1524,8 @@ async function updateOrCreate(tx, item, directInwardOrReturnId, poType, poInward
                 price: item["price"] ? parseFloat(item["price"]) : undefined,
                 sectionId: item["sectionId"] ? parseFloat(item["sectionId"]) : undefined,
                 barcode: item["barcode"] ? item["barcode"] : undefined,
+                taxPercent: item["taxPercent"] ? parseFloat(item["taxPercent"]) : 0,
+                taxMethod: item["taxMethod"] ? String(item["taxMethod"]) : undefined,
 
                 field1: item["field1"] ? (item["field1"]) : undefined,
                 field2: item["field2"] ? (item["field2"]) : undefined,

@@ -334,8 +334,7 @@ model User {
   Pos                                 Pos[]                        @relation(name: "approver")
   DayBook                             DayBook[]
   PaymentAdjustmentCreatedBy          PaymentAdjustment[]          @relation(name: "createdBy")
-  PaymentAdjustmentUpdateBy             PaymentAdjustment[]          @relation(name: "updatedBy")
-
+  PaymentAdjustmentUpdateBy           PaymentAdjustment[]          @relation(name: "updatedBy")
 }
 
 model Employee {
@@ -1570,6 +1569,7 @@ model DirectItems {
   field9                     String?
   field10                    String?
   barcode                    String?
+  taxMethod                  String?
   BillEntryItems             BillEntryItems[]
   DirectReturnItems          DirectReturnItems[]
   inwardLotDetails           InwardLotDetails[]
@@ -5168,8 +5168,8 @@ model Saleorder {
   courierChargeEnabled  Boolean?               @default(false)
   courierCharge         String?
   deliveryMarginPercent Float?                 @default(50.0)
-  isCompleted           Boolean?   
-  isCanceled            Boolean?            
+  isCompleted           Boolean?
+  isCanceled            Boolean?
   SaleOrderItems        SaleOrderItems[]
   SalesDelivery         SalesDelivery[]
   SalesInvoice          SalesInvoice[]
@@ -5600,9 +5600,9 @@ model Pos {
   approver            User?         @relation("approver", fields: [approvedById], references: [id])
   offerPenalty        String?
   offerRestored       String?
-  packingCharges      Int?              @default(0)
-  shippingCharges      Int?             @default(0)
-  courierCharges      Int?              @default(0)
+  packingCharges      Int?          @default(0)
+  shippingCharges     Int?          @default(0)
+  courierCharges      Int?          @default(0)
   Ledger              Ledger[]
 }
 
@@ -5882,10 +5882,10 @@ model PaymentAdjustment {
   updatedById      Int?
 }
 
-model Fulfillments{
-  id          Int    @id @default(autoincrement())
-  posItemId   Int?
-  PosItems    PosItems?         @relation(fields: [posItemId], references: [id], onDelete: Cascade)
-  storeId     Int?
-  qty         String?
+model Fulfillments {
+  id        Int       @id @default(autoincrement())
+  posItemId Int?
+  PosItems  PosItems? @relation(fields: [posItemId], references: [id], onDelete: Cascade)
+  storeId   Int?
+  qty       String?
 }

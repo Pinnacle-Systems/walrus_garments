@@ -539,6 +539,7 @@ async function create(body) {
                             sizeId: parseIntOrUndefined(item?.sizeId),
                             offerPrice: normalizePriceString(item?.offerPrice),
                             salesPrice: normalizePriceString(item?.salesPrice),
+                            purchasePrice: normalizePriceString(item?.purchasePrice),
                             sku: item?.sku ? item?.sku : undefined,
 
                             ItemBarcodes: item?.ItemBarcodes?.length > 0
@@ -743,6 +744,7 @@ async function updateItemPriceList(tx, itemPriceList, item) {
                     offerPrice: normalizePriceString(priceItem?.offerPrice),
                     colorId: parseIntOrUndefined(priceItem?.colorId),
                     salesPrice: normalizePriceString(priceItem?.salesPrice),
+                    purchasePrice: normalizePriceString(priceItem?.purchasePrice),
                     sku: priceItem?.sku ? priceItem?.sku : undefined,
                 }
             });
@@ -758,6 +760,7 @@ async function updateItemPriceList(tx, itemPriceList, item) {
                     sizeId: parseIntOrUndefined(priceItem?.sizeId),
                     colorId: parseIntOrUndefined(priceItem?.colorId),
                     salesPrice: normalizePriceString(priceItem?.salesPrice),
+                    purchasePrice: normalizePriceString(priceItem?.purchasePrice),
                     sku: priceItem?.sku ? priceItem?.sku : undefined,
                     ItemBarcodes: priceItem?.ItemBarcodes?.length > 0
                         ? {

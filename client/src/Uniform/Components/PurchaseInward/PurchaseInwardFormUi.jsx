@@ -161,7 +161,9 @@ const PurchaseInwardForm = ({
       setDirectInwardReturnItems(data?.DirectItems ? data?.DirectItems?.map(i => ({
         ...i,
         qty: i.qty ? parseInt(i.qty).toFixed(3) : "0.000",
-        price: i.price ? parseInt(i.price).toFixed(2) : "0.00",
+        price: i.price ? parseFloat(i.price).toFixed(2) : "0.00",
+        taxPercent: i.taxPercent ?? 0,
+        taxMethod: i.taxMethod ?? "",
 
       })) : [])
       if (data?.docId) setDocId(data?.docId);
@@ -355,6 +357,16 @@ const PurchaseInwardForm = ({
     ) {
       Swal.fire({
         title: "Please fill all Po Items Mandatory fields...!",
+        icon: "warning",
+      });
+      return;
+    }
+    const hasMissingTaxType = (data?.directInwardReturnItems || []).some(
+      (i) => i.itemId && parseFloat(i.taxPercent) > 0 && !i.taxMethod,
+    );
+    if (hasMissingTaxType) {
+      Swal.fire({
+        title: "Please select Tax Type (Inclusive / Exclusive) for taxable items",
         icon: "warning",
       });
       return;

@@ -10,6 +10,7 @@ import { setLastTab, setOpenPartyModal } from "../../../redux/features/openModel
 import Swal from "sweetalert2";
 import { useGetStockReportControlQuery } from "../../../redux/uniformService/StockReportControl.Services";
 import { useGetItemControlPanelMasterQuery } from "../../../redux/uniformService/ItemControlPanelService";
+import { useGetHsnMasterQuery } from "../../../redux/services/HsnMasterServices";
 import { FaPlus, FaTrashAlt } from "react-icons/fa";
 import SearchableTableCellSelect from "../ReusableComponents/SearchableTableCellSelect";
 import TransactionLineItemsSection, {
@@ -56,9 +57,28 @@ const YarnPoItems = ({
         return Number.isFinite(parsed) ? parsed.toFixed(2) : "0.00";
     };
 
+    const round2 = (value) => Math.round((Number(value) + Number.EPSILON) * 100) / 100;
+
+    // gross = amount before tax, tax = tax amount, net = amount payable.
+    // Exclusive: price is before tax  -> net = gross + tax.
+    // Inclusive: price already has tax -> net = qty * price, gross = net / (1 + rate).
+    // No tax type or 0% tax: gross = net = qty * price.
+    const getLineTotals = (row) => {
+        const base = round2(Math.max(0, parseFloat(row?.qty) || 0) * Math.max(0, parseFloat(row?.price) || 0));
+        const rate = parseFloat(row?.taxPercent) || 0;
+        if (!row?.taxMethod || rate <= 0) return { gross: base, tax: 0, net: base };
+        if (row.taxMethod === "Inclusive") {
+            const gross = round2(base / (1 + rate / 100));
+            return { gross, tax: round2(base - gross), net: base };
+        }
+        const tax = round2(base * (rate / 100));
+        return { gross: base, tax, net: round2(base + tax) };
+    };
+
 
     // const { data: allData, isLoading, isFetching } = useGetStockReportControlQuery({ params });
     const { data: itemControlData } = useGetItemControlPanelMasterQuery({ params });
+    const { data: hsnList } = useGetHsnMasterQuery({ params });
     const barcodeGenerationMethod = resolveBarcodeGenerationMethod(itemControlData?.data?.[0]);
     const stockMaintenance = getStockMaintenanceConfig(stockReportControlData?.data?.[0]);
     const showSize = stockMaintenance.trackSize;
@@ -110,6 +130,18 @@ const YarnPoItems = ({
             newBlend[index]["sizeId"] = "";
             newBlend[index]["colorId"] = "";
             newBlend[index]["barcode"] = "";
+            newBlend[index]["price"] = "";
+
+            // Tax % comes from the item's HSN; tax type defaults from the item's purchase tax type.
+            const selectedHsn = hsnList?.data?.find(hsn => String(hsn.id) === String(selectedItem?.hsnId));
+            newBlend[index]["taxPercent"] = selectedHsn?.tax ? String(selectedHsn.tax) : "0";
+            if (!value) {
+                newBlend[index]["taxMethod"] = "";
+            } else if (!newBlend[index]["taxMethod"]) {
+                newBlend[index]["taxMethod"] = ["Inclusive", "Exclusive"].includes(selectedItem?.purchaseTaxType)
+                    ? selectedItem.purchaseTaxType
+                    : "Exclusive";
+            }
 
             const standardPrice = barcodeGenerationMethod === "STANDARD"
                 ? selectedItem?.ItemPriceList?.[0]
@@ -164,9 +196,9 @@ const YarnPoItems = ({
 
                 if (foundPrice) {
                     newBlend[index]["barcode"] = foundPrice.barcode;
-                    newBlend[index]["price"] = foundPrice.salesPrice;
+                    // Purchase inward uses the item's purchase price (editable per bill).
+                    newBlend[index]["price"] = foundPrice.purchasePrice ?? "";
 
-                   
                 }
             }
         }
@@ -197,6 +229,8 @@ const YarnPoItems = ({
                 colorId: "",
                 uomId: "",
                 price: "",
+                taxPercent: "0",
+                taxMethod: "",
                 discountValue: "0.00",
                 noOfBags: "0",
                 discountType: "",
@@ -218,6 +252,8 @@ const YarnPoItems = ({
             colorId: "",
             uomId: "",
             price: "",
+            taxPercent: "0",
+            taxMethod: "",
             discountTypes: "",
             discountValue: "0.00",
             id: '',
@@ -306,6 +342,11 @@ const YarnPoItems = ({
 
 
 
+
+    const footerTotals = (poItems || []).reduce((acc, row) => {
+        const line = getLineTotals(row);
+        return { gross: acc.gross + line.gross, tax: acc.tax + line.tax, net: acc.net + line.net };
+    }, { gross: 0, tax: 0, net: 0 });
 
     return (
         <>
@@ -401,15 +442,34 @@ const YarnPoItems = ({
 
                                     className={`w-16 bg-gray-300 px-1 py-1 text-center font-medium text-[12px] `}
                                 >
-                                    Price  <span className="text-red-500">*</span>
+                                    Sales  Price
                                 </th>
-
 
                                 <th
 
                                     className={`w-16 bg-gray-300 px-1 py-1 text-center font-medium text-[12px] `}
                                 >
+                                    Purchase  Price  <span className="text-red-500">*</span>
+                                </th>
+
+                                <th className={`w-12 bg-gray-300 px-1 py-1 text-center font-medium text-[12px] `}>
+                                    Tax %
+                                </th>
+
+                                <th className={`w-24 bg-gray-300 px-1 py-1 text-center font-medium text-[12px] `}>
+                                    Tax Type
+                                </th>
+
+                                <th className={`w-20 bg-gray-300 px-1 py-1 text-center font-medium text-[12px] `}>
                                     Gross
+                                </th>
+
+                                <th className={`w-20 bg-gray-300 px-1 py-1 text-center font-medium text-[12px] `}>
+                                    Tax Amt
+                                </th>
+
+                                <th className={`w-20 bg-gray-300 px-1 py-1 text-center font-medium text-[12px] `}>
+                                    Net
                                 </th>
 
 
@@ -563,7 +623,10 @@ const YarnPoItems = ({
                                         />
                                     </td>
 
-                                    <td className="w-40 border border-gray-300 p-0 text-[11px] text-right focus-within:border-amber-600 focus-within:bg-amber-100 ">
+                                    <td className="w-20 border border-gray-300 p-0 px-1 text-[11px] text-right bg-gray-50">
+                                        {row.itemId ? formatTwoDecimals(getBarcodeFromList(row.itemId, row.sizeId, row.colorId)?.salesPrice) : ""}
+                                    </td>
+                                    <td className="w-20 border border-gray-300 p-0 text-[11px] text-right focus-within:border-amber-600 focus-within:bg-amber-100 ">
                                         <input
                                             onKeyDown={e => {
                                                 if (e.code === "Minus" || e.code === "NumpadSubtract") e.preventDefault()
@@ -571,27 +634,38 @@ const YarnPoItems = ({
                                             }}
                                             min={"0"}
                                             type="number"
-                                            className="h-full w-full rounded-none border-0 bg-transparent  text-right shadow-none outline-none focus:bg-transparent focus:outline-none table-data-input"
+                                            className="h-full w-full rounded-none border-0 bg-transparent px-1 py-0 text-right shadow-none outline-none focus:bg-transparent focus:outline-none tx-table-input"
                                             onFocus={(e) => e.target.select()}
-                                            value={(row?.price)}
-                                            disabled={true}
-                                            onChange={(e) =>
-                                                handleInputChange(e.target.value, index, "price")
-                                            }
+                                            value={row?.price ?? ""}
+                                            disabled={readOnly || !row.uomId || (id ? (Number(row.stockQty) < Number(row?.qty)) || row?.alreadyReturnedQty : false)}
+                                            onChange={(e) => handleInputChange(e.target.value, index, "price")}
                                             onBlur={(e) => {
-                                                handleInputChange(parseFloat(e.target.value).toFixed(2), index, "price");
-
-                                            }
-                                            }
-
+                                                const parsed = parseFloat(e.target.value);
+                                                handleInputChange(Number.isFinite(parsed) ? parsed.toFixed(2) : "", index, "price");
+                                            }}
                                         />
-
                                     </td>
-
-
-
+                                    <td className="w-12 border border-gray-300 p-0 px-1 text-[11px] text-right bg-gray-50">
+                                        {formatTwoDecimals(row?.taxPercent)}
+                                    </td>
+                                    <td className="w-24 border border-gray-300 p-0 text-[11px] focus-within:border-amber-600 focus-within:bg-amber-100">
+                                        <select
+                                            className="h-full w-full rounded-none border-0 bg-transparent px-1 py-0 text-[11px] shadow-none outline-none focus:bg-transparent focus:outline-none"
+                                            value={row?.taxMethod || ""}
+                                            disabled={readOnly || !row.itemId || (id ? (Number(row.stockQty) < Number(row?.qty)) || row?.alreadyReturnedQty : false)}
+                                            onChange={(e) => handleInputChange(e.target.value, index, "taxMethod")}
+                                        >
+                                            <option value=""></option>
+                                            <option value="Inclusive">Inclusive</option>
+                                            <option value="Exclusive">Exclusive</option>
+                                        </select>
+                                    </td>
                                     <td className='border border-gray-300 text-[11px] text-right p-0 px-2'>
-                                        {formatTwoDecimals(row?.price && row?.qty ? parseFloat(row?.price) * parseFloat(row?.qty) : 0)}</td>
+                                        {formatTwoDecimals(getLineTotals(row).gross)}</td>
+                                    <td className='border border-gray-300 text-[11px] text-right p-0 px-2'>
+                                        {formatTwoDecimals(getLineTotals(row).tax)}</td>
+                                    <td className='border border-gray-300 text-[11px] text-right p-0 px-2 font-medium'>
+                                        {formatTwoDecimals(getLineTotals(row).net)}</td>
 
 
 
@@ -631,9 +705,16 @@ const YarnPoItems = ({
                                 <td className="bg-gray-300 px-1 py-1 text-right text-[11px]">
                                     {(poItems || [])?.reduce((acc, curr) => acc + parseFloat(curr?.qty || 0), 0).toFixed(3)}
                                 </td>
-                                <td className="bg-gray-300 px-1 py-1 text-right text-[11px]"></td>
+                                {/* Sales Price, Purchase Price, Tax %, Tax Type */}
+                                <td colSpan={4} className="bg-gray-300 px-1 py-1"></td>
                                 <td className="bg-gray-300 px-1 py-1 text-right text-[11px]">
-                                    {formatTwoDecimals((poItems || [])?.reduce((acc, curr) => acc + (parseFloat(curr?.qty || 0) * parseFloat(curr?.price || 0)), 0))}
+                                    {formatTwoDecimals(footerTotals.gross)}
+                                </td>
+                                <td className="bg-gray-300 px-1 py-1 text-right text-[11px]">
+                                    {formatTwoDecimals(footerTotals.tax)}
+                                </td>
+                                <td className="bg-gray-300 px-1 py-1 text-right text-[11px]">
+                                    {formatTwoDecimals(footerTotals.net)}
                                 </td>
                                 <td className="px-1 py-1 bg-gray-300"></td>
                             </tr>

@@ -95,6 +95,8 @@ export default function Form({ onSuccess, onClose, editId, deleteId, deleteLabel
   const [isSameAsBarcode, setIsSameAsBarcode] = useState(false);
   const [isSameSalesPrice, setIsSameSalesPrice] = useState(false);
   const [commonSalesPrice, setCommonSalesPrice] = useState("");
+  const [isSamePurchasePrice, setIsSamePurchasePrice] = useState(false);
+  const [commonPurchasePrice, setCommonPurchasePrice] = useState("");
   const [isPrintModalOpen, setIsPrintModalOpen] = useState(false);
   const [printId, setPrintId] = useState("");
   const syncedIdRef = useRef(null);
@@ -380,7 +382,24 @@ export default function Form({ onSuccess, onClose, editId, deleteId, deleteLabel
     }
   }, [isSameSalesPrice, commonSalesPrice, itemPriceList]);
 
-  
+  // Sync all purchase prices when 'isSamePurchasePrice' is enabled
+  useEffect(() => {
+    if (isSamePurchasePrice && commonPurchasePrice !== "" && itemPriceList.length > 0) {
+      let changed = false;
+      const nextList = itemPriceList.map(item => {
+        if (item.purchasePrice !== commonPurchasePrice) {
+          changed = true;
+          return { ...item, purchasePrice: commonPurchasePrice };
+        }
+        return item;
+      });
+      if (changed) {
+        setItemPriceList(nextList);
+      }
+    }
+  }, [isSamePurchasePrice, commonPurchasePrice, itemPriceList]);
+
+
 
   const data = {
     id,
@@ -402,6 +421,7 @@ export default function Form({ onSuccess, onClose, editId, deleteId, deleteLabel
         colorId: null,
         offerPrice,
         salesPrice,
+        purchasePrice,
         sku: sku?.trim() || "",
         ItemBarcodes: itemPriceList?.[0]?.ItemBarcodes || [],
         MinimumStockQty: validateLocationThresholdRows(itemPriceList?.[0]?.MinimumStockQty || []).cleanedRows
@@ -702,6 +722,8 @@ export default function Form({ onSuccess, onClose, editId, deleteId, deleteLabel
     setItemPriceList(barcodeGenerationMethod === "STANDARD" ? [createStandardPriceRow()] : []);
     setIsSameSalesPrice(false)
     setCommonSalesPrice("")
+    setIsSamePurchasePrice(false)
+    setCommonPurchasePrice("")
   };
 
   const ACTIVE = (
@@ -1336,6 +1358,16 @@ export default function Form({ onSuccess, onClose, editId, deleteId, deleteLabel
                               required={true}
                             />
                           </div>
+                          <div className="col-span-2">
+                            <TextInputNew1
+                              name="Purchase Price"
+                              value={purchasePrice}
+                              setValue={setPurchasePrice}
+                              readOnly={readOnly}
+                              disabled={id ? disableLinkedRecordField : false}
+                            // required={true}
+                            />
+                          </div>
                           {/* <div className="col-span-1">
                             <TextInputNew1
                               name="Offer Price"
@@ -1538,8 +1570,31 @@ export default function Form({ onSuccess, onClose, editId, deleteId, deleteLabel
                                     )}
                                   </div>
                                 </th>
-                                {/* <th className={`w-16 px-2 py-2 text-center font-medium text-[12px] `}>Offer Price</th> */}
-                                {/* <th className={`w-24 px-2 py-2 text-center font-medium text-[12px] `}>Stock Alerts</th> */}
+                                <th className={`w-28 px-2 py-1 text-center font-medium text-[12px] `}>
+                                  <div className="flex flex-col items-center leading-tight">
+                                    <span>Purchase Price <span className="text-red-500">*</span></span>
+                                    <label className="flex items-center gap-1 text-[9px] font-normal cursor-pointer text-gray-600 mt-1">
+                                      <input
+                                        type="checkbox"
+                                        checked={isSamePurchasePrice}
+                                        onChange={(e) => setIsSamePurchasePrice(e.target.checked)}
+                                        className="w-2.5 h-2.5"
+                                      />
+                                      <span>Same for All</span>
+                                    </label>
+                                    {isSamePurchasePrice && (
+                                      <input
+                                        type="number"
+                                        min="0"
+                                        className="w-full mt-1 px-1 py-0.5 text-xs border rounded text-right font-normal focus:ring-1 focus:ring-blue-500"
+                                        placeholder="Price"
+                                        value={commonPurchasePrice}
+                                        onChange={(e) => setCommonPurchasePrice(e.target.value)}
+                                        disabled={readOnly}
+                                      />
+                                    )}
+                                  </div>
+                                </th>
                               </tr>
                             </thead>
                             <tbody>
@@ -1615,19 +1670,19 @@ export default function Form({ onSuccess, onClose, editId, deleteId, deleteLabel
                                       onBlur={e => handleInputChange(e.target.value, index, "salesPrice")}
                                     />
                                   </td>
-                                  {/* <td className="border border-gray-200 w-16 px-1 py-1 text-left text-xs">
+                                  <td className="border border-gray-200 w-16 px-1 py-1 text-left text-xs">
                                     <input
                                       type="text"
                                       min="0"
                                       rows={1}
                                       onFocus={e => e.target.select()}
                                       className="text-right rounded w-full px-1 py-1 text-xs"
-                                      value={item.offerPrice}
-                                      disabled={readOnly || isLegacyItem}
-                                      onChange={e => handleInputChange(e.target.value, index, "offerPrice")}
-                                      onBlur={e => handleInputChange(e.target.value, index, "offerPrice")}
+                                      value={item.purchasePrice}
+                                      disabled={readOnly || isLegacyItem || isSamePurchasePrice}
+                                      onChange={e => handleInputChange(e.target.value, index, "purchasePrice")}
+                                      onBlur={e => handleInputChange(e.target.value, index, "purchasePrice")}
                                     />
-                                  </td> */}
+                                  </td>
                                   {/* <td className="border border-gray-200 px-2 py-1 text-xs">
                                     <button
                                       type="button"
@@ -1803,7 +1858,7 @@ export default function Form({ onSuccess, onClose, editId, deleteId, deleteLabel
         onDelete={handleDelete}
         printData={handlePrintReport}
         itemsPerPage={15}
-      />{console.log(commonSalesPrice,"setCommonSalesPrice",isSameSalesPrice)}
+      />
 
       {form && (
         <Modal
@@ -1814,6 +1869,8 @@ export default function Form({ onSuccess, onClose, editId, deleteId, deleteLabel
             setForm(false);
             setIsSameSalesPrice(false)
             setCommonSalesPrice("")
+            setIsSamePurchasePrice(false)
+            setCommonPurchasePrice("")
           }}
         >
           {formBody}
