@@ -1570,6 +1570,7 @@ model DirectItems {
   field10                    String?
   barcode                    String?
   taxMethod                  String?
+  purchasePrice              Float?
   BillEntryItems             BillEntryItems[]
   DirectReturnItems          DirectReturnItems[]
   inwardLotDetails           InwardLotDetails[]

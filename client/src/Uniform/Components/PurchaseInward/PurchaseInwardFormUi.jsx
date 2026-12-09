@@ -146,6 +146,20 @@ const PurchaseInwardForm = ({
 
   console.log(directInwardReturnItems, "directInwardReturnItems")
 
+  // Fallback purchase price for a saved row that has none: match the item's price list
+  // on size + color, then on barcode, then use the item-level purchase price.
+  const resolvePurchasePrice = (row) => {
+    if (row?.purchasePrice !== null && row?.purchasePrice !== undefined) return row.purchasePrice;
+    const priceRows = row?.Item?.ItemPriceList ?? [];
+    const sameId = (a, b) => String(a ?? "") === String(b ?? "");
+    const match =
+      priceRows.find(p => sameId(p.sizeId, row?.sizeId) && sameId(p.colorId, row?.colorId)) ||
+      (row?.barcode
+        ? priceRows.find(p => p.ItemBarcodes?.some(b => b.barcode === row.barcode))
+        : undefined);
+    return match?.purchasePrice ?? row?.Item?.purchasePrice ?? "";
+  };
+
   const syncFormWithDb = useCallback(
     (data) => {
       const today = new Date();
@@ -158,14 +172,24 @@ const PurchaseInwardForm = ({
           ? moment.utc(data.createdAt).format("YYYY-MM-DD")
           : moment.utc(today).format("YYYY-MM-DD"),
       );
-      setDirectInwardReturnItems(data?.DirectItems ? data?.DirectItems?.map(i => ({
-        ...i,
-        qty: i.qty ? parseInt(i.qty).toFixed(3) : "0.000",
-        price: i.price ? parseFloat(i.price).toFixed(2) : "0.00",
-        taxPercent: i.taxPercent ?? 0,
-        taxMethod: i.taxMethod ?? "",
-
-      })) : [])
+      setDirectInwardReturnItems(data?.DirectItems ? data?.DirectItems?.map(i => {
+        // taxMethod was added together with the tax logic, so a saved taxMethod means the
+        // row's tax was saved; older rows take the item's current HSN tax and tax type.
+        const taxSaved = !!i.taxMethod;
+        const taxRate = taxSaved ? (i.taxPercent ?? 0) : (i?.Item?.Hsn?.tax ?? 0);
+        const taxMethod = taxSaved
+          ? i.taxMethod
+          : (["Inclusive", "Exclusive"].includes(i?.Item?.purchaseTaxType) ? i.Item.purchaseTaxType : "Inclusive");
+        return {
+          ...i,
+          qty: i.qty ? parseInt(i.qty).toFixed(3) : "0.000",
+          price: i.price ? parseFloat(i.price).toFixed(2) : "0.00",
+          tax: String(taxRate),
+          taxPercent: String(taxRate),
+          taxMethod,
+          purchasePrice: resolvePurchasePrice(i),
+        };
+      }) : [])
       if (data?.docId) setDocId(data?.docId);
       if (data?.date) setDate(data?.date);
       setPartyId(data?.supplierId ?? "");
@@ -192,6 +216,33 @@ const PurchaseInwardForm = ({
     if (id) syncFormWithDb(singleData?.data);
     else syncFormWithDb(undefined);
   }, [isSingleFetching, isSingleLoading, id, syncFormWithDb, singleData]);
+
+  // Fill rows that have no purchase price from the live item price list. The list
+  // refetches when Item Master is saved, so a price added there shows here without a
+  // page refresh. A price already on the row is kept; 0 counts as missing, because the
+  // server saves a missing price as 0.
+  useEffect(() => {
+    const priceRows = itemPriceList?.data;
+    if (!priceRows?.length || !directInwardReturnItems?.length) return;
+    const sameId = (a, b) => String(a ?? "") === String(b ?? "");
+    const isMissing = (v) => v === null || v === undefined || v === "" || Number(v) === 0;
+
+    let changed = false;
+    const updated = directInwardReturnItems.map(row => {
+      if (!row?.itemId || !isMissing(row.purchasePrice)) return row;
+      const itemRows = priceRows.filter(p => sameId(p.itemId, row.itemId));
+      const match =
+        itemRows.find(p => sameId(p.sizeId, row.sizeId) && sameId(p.colorId, row.colorId)) ||
+        (row.barcode
+          ? itemRows.find(p => p.ItemBarcodes?.some(b => b.barcode === row.barcode))
+          : undefined);
+      const livePrice = match?.purchasePrice ?? itemRows[0]?.item?.purchasePrice;
+      if (isMissing(livePrice)) return row;
+      changed = true;
+      return { ...row, purchasePrice: livePrice };
+    });
+    if (changed) setDirectInwardReturnItems(updated);
+  }, [itemPriceList, directInwardReturnItems, setDirectInwardReturnItems]);
 
   const data = {
     docId,

@@ -64,8 +64,8 @@ const YarnPoItems = ({
     // Inclusive: price already has tax -> net = qty * price, gross = net / (1 + rate).
     // No tax type or 0% tax: gross = net = qty * price.
     const getLineTotals = (row) => {
-        const base = round2(Math.max(0, parseFloat(row?.qty) || 0) * Math.max(0, parseFloat(row?.price) || 0));
-        const rate = parseFloat(row?.taxPercent) || 0;
+        const base = round2(Math.max(0, parseFloat(row?.qty) || 0) * Math.max(0, parseFloat(row?.purchasePrice) || 0));
+        const rate = parseFloat(row?.tax) || 0;
         if (!row?.taxMethod || rate <= 0) return { gross: base, tax: 0, net: base };
         if (row.taxMethod === "Inclusive") {
             const gross = round2(base / (1 + rate / 100));
@@ -131,16 +131,19 @@ const YarnPoItems = ({
             newBlend[index]["colorId"] = "";
             newBlend[index]["barcode"] = "";
             newBlend[index]["price"] = "";
+            newBlend[index]["purchasePrice"] = "";
 
             // Tax % comes from the item's HSN; tax type defaults from the item's purchase tax type.
             const selectedHsn = hsnList?.data?.find(hsn => String(hsn.id) === String(selectedItem?.hsnId));
             newBlend[index]["taxPercent"] = selectedHsn?.tax ? String(selectedHsn.tax) : "0";
+            newBlend[index]["tax"] = selectedHsn?.tax ? String(selectedHsn.tax) : "0";
+
             if (!value) {
                 newBlend[index]["taxMethod"] = "";
             } else if (!newBlend[index]["taxMethod"]) {
                 newBlend[index]["taxMethod"] = ["Inclusive", "Exclusive"].includes(selectedItem?.purchaseTaxType)
                     ? selectedItem.purchaseTaxType
-                    : "Exclusive";
+                    : "Inclusive";
             }
 
             const standardPrice = barcodeGenerationMethod === "STANDARD"
@@ -197,7 +200,8 @@ const YarnPoItems = ({
                 if (foundPrice) {
                     newBlend[index]["barcode"] = foundPrice.barcode;
                     // Purchase inward uses the item's purchase price (editable per bill).
-                    newBlend[index]["price"] = foundPrice.purchasePrice ?? "";
+                    newBlend[index]["price"] = foundPrice.salesPrice;
+                    newBlend[index]["purchasePrice"] = foundPrice.purchasePrice;
 
                 }
             }
@@ -627,26 +631,10 @@ const YarnPoItems = ({
                                         {row.itemId ? formatTwoDecimals(getBarcodeFromList(row.itemId, row.sizeId, row.colorId)?.salesPrice) : ""}
                                     </td>
                                     <td className="w-20 border border-gray-300 p-0 text-[11px] text-right focus-within:border-amber-600 focus-within:bg-amber-100 ">
-                                        <input
-                                            onKeyDown={e => {
-                                                if (e.code === "Minus" || e.code === "NumpadSubtract") e.preventDefault()
-                                                if (e.key === "Delete") { handleInputChange("0.00", index, "price") }
-                                            }}
-                                            min={"0"}
-                                            type="number"
-                                            className="h-full w-full rounded-none border-0 bg-transparent px-1 py-0 text-right shadow-none outline-none focus:bg-transparent focus:outline-none tx-table-input"
-                                            onFocus={(e) => e.target.select()}
-                                            value={row?.price ?? ""}
-                                            disabled={readOnly || !row.uomId || (id ? (Number(row.stockQty) < Number(row?.qty)) || row?.alreadyReturnedQty : false)}
-                                            onChange={(e) => handleInputChange(e.target.value, index, "price")}
-                                            onBlur={(e) => {
-                                                const parsed = parseFloat(e.target.value);
-                                                handleInputChange(Number.isFinite(parsed) ? parsed.toFixed(2) : "", index, "price");
-                                            }}
-                                        />
+                                        {row.itemId ? formatTwoDecimals(row?.purchasePrice) : ""}
                                     </td>
                                     <td className="w-12 border border-gray-300 p-0 px-1 text-[11px] text-right bg-gray-50">
-                                        {formatTwoDecimals(row?.taxPercent)}
+                                        {formatTwoDecimals(row?.tax)}
                                     </td>
                                     <td className="w-24 border border-gray-300 p-0 text-[11px] focus-within:border-amber-600 focus-within:bg-amber-100">
                                         <select

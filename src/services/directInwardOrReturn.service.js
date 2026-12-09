@@ -416,7 +416,19 @@ async function getOne(id, isReturnBalanceInwardItems) {
                     field8: true,
                     field9: true,
                     field10: true,
-
+                    purchasePrice: true,
+                    Item: {
+                        select: {
+                            purchaseTaxType: true,
+                            purchasePrice: true,
+                            Hsn: { select: { tax: true } },
+                            ItemPriceList: {
+                                include: {
+                                    ItemBarcodes: { select: { barcode: true } }
+                                }
+                            }
+                        }
+                    },
 
                 },
 
@@ -1308,6 +1320,7 @@ async function createDirectInwardReturnItems(tx, directInwardOrReturnId, directI
                 poNo: item["poNo"] ? item["poNo"] : undefined,
                 sectionId: item["sectionId"] ? parseInt(item["sectionId"]) : undefined,
                 barcode: item["barcode"] ? item["barcode"] : undefined,
+                purchasePrice: item["purchasePrice"] ? parseFloat(item["purchasePrice"]) : 0,
 
 
 
@@ -1487,6 +1500,7 @@ async function updateOrCreate(tx, item, directInwardOrReturnId, poType, poInward
                 barcode: item["barcode"] ? item["barcode"] : undefined,
                 taxPercent: item["taxPercent"] ? parseFloat(item["taxPercent"]) : 0,
                 taxMethod: item["taxMethod"] ? String(item["taxMethod"]) : undefined,
+                purchasePrice: item["purchasePrice"] ? parseFloat(item["purchasePrice"]) : 0,
 
                 field1: item["field1"] ? (item["field1"]) : undefined,
                 field2: item["field2"] ? (item["field2"]) : undefined,
@@ -1526,6 +1540,7 @@ async function updateOrCreate(tx, item, directInwardOrReturnId, poType, poInward
                 barcode: item["barcode"] ? item["barcode"] : undefined,
                 taxPercent: item["taxPercent"] ? parseFloat(item["taxPercent"]) : 0,
                 taxMethod: item["taxMethod"] ? String(item["taxMethod"]) : undefined,
+                purchasePrice: item["purchasePrice"] ? parseFloat(item["purchasePrice"]) : 0,
 
                 field1: item["field1"] ? (item["field1"]) : undefined,
                 field2: item["field2"] ? (item["field2"]) : undefined,
