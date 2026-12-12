@@ -270,6 +270,7 @@ export default function Form({ onSuccess, onClose, editId, deleteId, deleteLabel
         if ((data?.isLegacy ? "STANDARD" : barcodeGenerationMethod) === "STANDARD") {
           setOfferPrice(data?.ItemPriceList?.[0]?.offerPrice ? data?.ItemPriceList?.[0]?.offerPrice : "")
           setSalesPrice(data?.ItemPriceList?.[0]?.salesPrice ? data?.ItemPriceList?.[0]?.salesPrice : "")
+          setPurchasePrice(data?.ItemPriceList?.[0]?.purchasePrice ?? "")
           setSku(data?.ItemPriceList?.[0]?.sku ? data?.ItemPriceList?.[0]?.sku : "")
           setItemPriceList(data?.ItemPriceList?.length
             ? data.ItemPriceList.map(row => ({ ...row, ItemBarcodes: coerceLegacyBarcode(row) }))
