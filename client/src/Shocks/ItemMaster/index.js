@@ -135,7 +135,9 @@ export default function Form({ onSuccess, onClose, editId, deleteId, deleteLabel
 
 
   const {
-    data: singleData,
+    // currentData (not data): RTK keeps returning the PREVIOUS item's result in
+    // `data` while a new id loads, which leaked item 1's prices into item 2.
+    currentData: singleData,
     isFetching: isSingleFetching,
     isLoading: isSingleLoading,
   } = useGetItemMasterByIdQuery(id, { skip: !id });
@@ -319,7 +321,11 @@ export default function Form({ onSuccess, onClose, editId, deleteId, deleteLabel
     if (!id || !form) {
       syncedIdRef.current = null;
     }
-    if (form && id && singleData?.data && !isSingleFetching && syncedIdRef.current !== id) {
+    if (
+      form && id && singleData?.data && !isSingleFetching &&
+      String(singleData.data.id) === String(id) &&
+      syncedIdRef.current !== id
+    ) {
       syncFormWithDb(singleData.data);
       syncedIdRef.current = id;
     }
@@ -465,6 +471,25 @@ export default function Form({ onSuccess, onClose, editId, deleteId, deleteLabel
     return false;
   };
 
+  // The "Same Sales/Purchase Price" toggles drive effects that overwrite every
+  // price row, so they must never survive into the next item that is opened.
+  const resetPriceSyncState = () => {
+    setIsSameSalesPrice(false)
+    setCommonSalesPrice("")
+    setIsSamePurchasePrice(false)
+    setCommonPurchasePrice("")
+  };
+
+  // Clear the previous item's price values before another item is loaded,
+  // so nothing from it can be shown or saved against the next item.
+  const clearPriceFields = () => {
+    setPurchasePrice("")
+    setSalesPrice("")
+    setOfferPrice("")
+    setSku("")
+    setItemPriceList([])
+  };
+
   const handleSubmitCustom = async (callback, data, text, nextProcess) => {
     try {
       let returnData;
@@ -480,6 +505,7 @@ export default function Form({ onSuccess, onClose, editId, deleteId, deleteLabel
         });
         return;
       }
+      resetPriceSyncState();
       if (onSuccess) {
 
         onSuccess(returnData?.data);
@@ -721,10 +747,7 @@ export default function Form({ onSuccess, onClose, editId, deleteId, deleteLabel
     setGridIndex(null);
     setIsLegacyItem(false);
     setItemPriceList(barcodeGenerationMethod === "STANDARD" ? [createStandardPriceRow()] : []);
-    setIsSameSalesPrice(false)
-    setCommonSalesPrice("")
-    setIsSamePurchasePrice(false)
-    setCommonPurchasePrice("")
+    resetPriceSyncState();
   };
 
   const ACTIVE = (
@@ -777,12 +800,16 @@ export default function Form({ onSuccess, onClose, editId, deleteId, deleteLabel
   ];
 
   const handleView = (id) => {
+    resetPriceSyncState();
+    clearPriceFields();
     setId(id);
     setForm(true);
     setReadOnly(true);
   };
 
   const handleEdit = (id) => {
+    resetPriceSyncState();
+    clearPriceFields();
     setId(id);
     setForm(true);
     setReadOnly(false);
@@ -1066,6 +1093,7 @@ export default function Form({ onSuccess, onClose, editId, deleteId, deleteLabel
                 setForm(false);
                 setSearchValue("");
                 setId(false);
+                resetPriceSyncState();
               }}
               className="px-3 py-1 text-red-600 hover:bg-red-600 hover:text-white border border-red-600 text-xs rounded"
             >
@@ -1868,10 +1896,7 @@ export default function Form({ onSuccess, onClose, editId, deleteId, deleteLabel
           widthClass={"w-[90%] h-[95%]"}
           onClose={() => {
             setForm(false);
-            setIsSameSalesPrice(false)
-            setCommonSalesPrice("")
-            setIsSamePurchasePrice(false)
-            setCommonPurchasePrice("")
+            resetPriceSyncState();
           }}
         >
           {formBody}
