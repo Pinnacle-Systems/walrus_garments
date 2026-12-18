@@ -236,6 +236,9 @@ const POSSession = ({ isActive = true, tabId, onCartUpdate, globalReservedStock 
     const qtyInputRefs = useRef({});
     const salesPersonScannerRef = useRef(null);
     const customerMobileRef = useRef(null);
+    // Offer selection saved on a reloaded UNPAID bill: { [cartKey]: offerId | null }.
+    // Used once to restore the user's choice (incl. a manually removed offer) instead of re-auto-applying.
+    const savedOfferSelectionRef = useRef(null);
 
     const EMPTY_ARRAY = useMemo(() => [], []);
 
@@ -311,6 +314,13 @@ const POSSession = ({ isActive = true, tabId, onCartUpdate, globalReservedStock 
             return;
         }
 
+        // Take the saved selection of a reloaded UNPAID bill once offers/collections are loaded
+        let restoreSel = null;
+        if (savedOfferSelectionRef.current && offersData && collectionsData) {
+            restoreSel = savedOfferSelectionRef.current;
+            savedOfferSelectionRef.current = null;
+        }
+
         setSelectedOffersByRow(prevSel => {
             let changed = false;
             const nextSel = { ...prevSel };
@@ -349,6 +359,24 @@ const POSSession = ({ isActive = true, tabId, onCartUpdate, globalReservedStock 
 
                 if (nextSel[itemKey] === undefined) {
                     const applicable = getItemApplicableOffersHelper(item, cart, activeOffers, collectionsData);
+
+                    // Restore what was saved on the UNPAID bill instead of auto-applying
+                    if (restoreSel && Object.prototype.hasOwnProperty.call(restoreSel, itemKey)) {
+                        const savedOfferId = restoreSel[itemKey];
+                        if (savedOfferId) {
+                            if (applicable.some(o => String(o.id) === String(savedOfferId))) {
+                                nextSel[itemKey] = savedOfferId;
+                                changed = true;
+                                return;
+                            }
+                        } else if (applicable.length > 0) {
+                            // Saved without an offer even though one applies => user removed it manually
+                            nextSel[itemKey] = null;
+                            changed = true;
+                            return;
+                        }
+                    }
+
                     if (applicable.length === 1) {
                         nextSel[itemKey] = applicable[0].id;
                         changed = true;
@@ -358,7 +386,7 @@ const POSSession = ({ isActive = true, tabId, onCartUpdate, globalReservedStock 
 
             return changed ? nextSel : prevSel;
         });
-    }, [cart, activeOffers, collectionsData]);
+    }, [cart, activeOffers, collectionsData, offersData]);
 
     // Dynamically update transactionType based on cart contents
     useEffect(() => {
@@ -384,6 +412,7 @@ const POSSession = ({ isActive = true, tabId, onCartUpdate, globalReservedStock 
     const syncFormWithDb = useCallback((sale) => {
 
         if (!sale) {
+            savedOfferSelectionRef.current = null;
             setCart([]);
             setDiscount(0);
             setEditingInvoiceId(null);
@@ -463,6 +492,21 @@ const POSSession = ({ isActive = true, tabId, onCartUpdate, globalReservedStock 
                 originalQty: originalQty
             };
         });
+
+        if (isUnpaidBill) {
+            // Remember the saved offer choice per row so a manually removed offer is not re-applied
+            const savedSel = {};
+            mappedCart.forEach(item => {
+                if (item.isReturn || item.isExchangeItem) return;
+                const key = `${item.itemId || item.id}-${item.sizeId || 0}-${item.colorId || 0}-${item.barcodeType || ''}`;
+                const offerId = item.appliedOfferId || null;
+                if (!savedSel[key]) savedSel[key] = offerId;
+            });
+            savedOfferSelectionRef.current = savedSel;
+            setSelectedOffersByRow({});
+        } else {
+            savedOfferSelectionRef.current = null;
+        }
 
         setCart(mappedCart);
         setEditingInvoiceId(sale.id);
