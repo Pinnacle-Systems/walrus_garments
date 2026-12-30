@@ -310,6 +310,8 @@ async function get(req) {
             Hsn: true,
             ItemPriceList: {
                 include: {
+                    Color: { select: { name: true } },
+                    Size: { select: { name: true } },
                     ItemBarcodes: { where: { active: true } }
                 }
             },

@@ -12,8 +12,7 @@ import {
     getMonthlySalesTable as _getMonthlySalesTable,
     getWeeklySalesTable as _getWeeklySalesTable,
     getSlowMovement as _getSlowMovement,
-    getLowVelocityItems as _getLowVelocityItems,
-    getDeadStockItems as _getDeadStockItems
+    getLowVelocityItems as _getLowVelocityItems
 } from '../services/salesDashboard.service.js';
 
 async function getTotalSales(req, res, next) {
@@ -120,17 +119,6 @@ async function getLowVelocityItems(req, res, next) {
 }
 
 
-async function getDeadStockItems(req, res, next) {
-    try {
-        res.json(await _getDeadStockItems(req));
-    } catch (err) {
-        console.error(`Error `, err.message);
-        res.status(500).json({ statusCode: 1, message: err.message });
-    }
-}
-
-
-
 export {
     getTotalSales,
     getQuarterSales,
@@ -142,6 +130,5 @@ export {
     getMonthlySalesTable,
     getWeeklySalesTable,
     getSlowMovement,
-    getLowVelocityItems,
-    getDeadStockItems
+    getLowVelocityItems
 };

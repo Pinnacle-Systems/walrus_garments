@@ -11,8 +11,7 @@ import {
     getMonthlySalesTable,
     getWeeklySalesTable,
     getSlowMovement,
-    getLowVelocityItems,
-    getDeadStockItems
+    getLowVelocityItems
 } from '../controllers/salesDashboard.controller.js';
 
 
@@ -38,6 +37,5 @@ router.get('/weeklySalesTable', getWeeklySalesTable);
 
 router.get("/slowMovingItems", getSlowMovement);
 router.get("/slowMovingItemsByVelocity", getLowVelocityItems);
-router.get("/deadStock", getDeadStockItems);
 
 export default router;

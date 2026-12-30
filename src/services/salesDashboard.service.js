@@ -1,5 +1,11 @@
 import { prisma } from '../lib/prisma.js';
 import { getFinYearStartTimeEndTime } from '../utils/finYearHelper.js';
+import {
+    buildAgingRows,
+    buildSalesQtyRows,
+    getLastSaleDateByItem,
+    getNetSalesQtyByItem,
+} from './slowMovementRules.js';
 
 function parseAmount(val) {
     const parsed = parseFloat(val || 0);
@@ -1391,36 +1397,49 @@ async function getWeeklySalesTable(req) {
     }
 }
 
+function getItemCategoryWhere(itemCategory) {
+    if (itemCategory === 'LEGACY') return { isLegacy: true };
+    if (itemCategory === 'NEW') return { isLegacy: false };
+    return {};
+}
+
+// Aging: days since the last sale, as of today, for items currently in stock.
 async function getSlowMovement(req) {
     try {
+        const { selectedYear, selectedCompany, itemCategory } = req.query;
+        const commonWhere = await resolveTableCommonWhere(selectedYear, selectedCompany);
+        if (!commonWhere) return { statusCode: 0, data: [] };
+        // Only the branch filter applies: the last sale may be in an earlier year.
+        const { branchId } = commonWhere;
+
+        const [stockTotals, firstInwards, posItems, deliveryItems] = await Promise.all([
+            prisma.stock.groupBy({ by: ['itemId'], where: { branchId }, _sum: { qty: true } }),
+            prisma.stock.groupBy({ by: ['itemId'], where: { branchId, qty: { gt: 0 } }, _min: { createdAt: true } }),
+            prisma.posItems.findMany({
+                where: { Pos: { branchId, isCancel: false } },
+                select: { itemId: true, isReturn: true, Pos: { select: { date: true, createdAt: true } } }
+            }),
+            prisma.salesDeliveryItems.findMany({
+                where: { SalesDelivery: { branchId, isDeleted: false, status: "APPROVED" } },
+                select: { itemId: true, SalesDelivery: { select: { date: true, createdAt: true } } }
+            }),
+        ]);
+
+        const stockQtyByItem = new Map(
+            stockTotals.filter(row => row.itemId && row._sum.qty > 0).map(row => [row.itemId, row._sum.qty])
+        );
+        const firstStockDateByItem = new Map(firstInwards.map(row => [row.itemId, row._min.createdAt]));
+
         const items = await prisma.item.findMany({
-            where: { active: true },
-            include: {
-                MainCategory: true,
-                Stock: {
-                    where: { qty: { gt: 0 } },
-                    orderBy: { createdAt: 'asc' },
-                    take: 1
-                }
-            }
+            where: { active: true, ...getItemCategoryWhere(itemCategory) },
+            select: { id: true, name: true, code: true, MainCategory: { select: { name: true } } }
         });
 
-        const now = new Date();
-        const data = items.map(item => {
-            const oldestStock = item.Stock?.[0];
-            const createdAt = oldestStock?.createdAt ? new Date(oldestStock.createdAt) : now;
-            const diffTime = Math.abs(now - createdAt);
-            const aging = Math.floor(diffTime / (1000 * 60 * 60 * 24));
-
-            return {
-                itemGroup: item.MainCategory?.name || 'Uncategorized',
-                itemName: item.name || 'Unknown',
-                docId: item.code || String(item.id),
-                aging: aging
-            };
+        const data = buildAgingRows(items.filter(item => stockQtyByItem.has(item.id)), {
+            lastSaleByItem: getLastSaleDateByItem({ posItems, deliveryItems }),
+            stockQtyByItem,
+            firstStockDateByItem,
         });
-
-        data.sort((a, b) => b.aging - a.aging);
         return { statusCode: 0, data };
     } catch (error) {
         console.error("Error in getSlowMovement:", error.message);
@@ -1428,139 +1447,39 @@ async function getSlowMovement(req) {
     }
 }
 
+// Highest to lowest sales: net quantity sold per item in the selected year.
 async function getLowVelocityItems(req) {
     try {
-        const ninetyDaysAgo = new Date();
-        ninetyDaysAgo.setDate(ninetyDaysAgo.getDate() - 90);
+        const { selectedYear, selectedCompany, itemCategory } = req.query;
+        const commonWhere = await resolveTableCommonWhere(selectedYear, selectedCompany);
+        if (!commonWhere) return { statusCode: 0, data: [] };
 
-        const posItems = await prisma.posItems.findMany({
-            where: { Pos: { date: { gte: ninetyDaysAgo }, isCancel: false } },
-            select: { itemId: true, qty: true }
-        });
-
-        const deliveryItems = await prisma.salesDeliveryItems.findMany({
-            where: { SalesDelivery: { date: { gte: ninetyDaysAgo }, isDeleted: false, status: "APPROVED" } },
-            select: { itemId: true, deliveryQty: true, qty: true }
-        });
-
-        const salesCount = {};
-        posItems.forEach(pi => {
-            if (pi.itemId) salesCount[pi.itemId] = (salesCount[pi.itemId] || 0) + parseFloat(pi.qty || 0);
-        });
-        deliveryItems.forEach(di => {
-            if (di.itemId) salesCount[di.itemId] = (salesCount[di.itemId] || 0) + parseFloat(di.deliveryQty || di.qty || 0);
-        });
-
-        const { itemCategory } = req.query;
-
-        const lowVelocityIds = Object.keys(salesCount)
-            .filter(id => salesCount[id] > 0)
-            .map(Number);
-
-        const itemWhere = { id: { in: lowVelocityIds }, active: true };
-        if (itemCategory === 'LEGACY') itemWhere.isLegacy = true;
-        if (itemCategory === 'NEW') itemWhere.isLegacy = false;
+        const [posItems, deliveryItems, returnItems] = await Promise.all([
+            prisma.posItems.findMany({
+                where: { Pos: { ...commonWhere, isCancel: false } },
+                select: { itemId: true, qty: true, isReturn: true }
+            }),
+            prisma.salesDeliveryItems.findMany({
+                where: { SalesDelivery: { ...commonWhere, isDeleted: false, status: "APPROVED" } },
+                select: { itemId: true, qty: true, deliveryQty: true }
+            }),
+            prisma.salesReturnItems.findMany({
+                where: { SalesReturn: { ...commonWhere, isDeleted: false } },
+                select: { itemId: true, qty: true }
+            }),
+        ]);
+        const qtyByItem = getNetSalesQtyByItem({ posItems, deliveryItems, returnItems });
 
         const items = await prisma.item.findMany({
-            where: itemWhere,
-            include: {
-                MainCategory: true,
-                Stock: {
-                    where: { qty: { gt: 0 } },
-                    orderBy: { createdAt: 'asc' },
-                    take: 1
-                }
-            }
+            where: getItemCategoryWhere(itemCategory),
+            select: { id: true, name: true, code: true, active: true, MainCategory: { select: { name: true } } }
         });
 
-        const now = new Date();
-        const data = items.map(item => {
-            const oldestStock = item.Stock?.[0];
-            const createdAt = oldestStock?.createdAt ? new Date(oldestStock.createdAt) : now;
-            const diffTime = Math.abs(now - createdAt);
-            const aging = Math.floor(diffTime / (1000 * 60 * 60 * 24));
-
-            return {
-                itemGroup: item.MainCategory?.name || 'Uncategorized',
-                itemName: item.name || 'Unknown',
-                docId: item.code || String(item.id),
-                aging: aging,
-                qtySold: salesCount[item.id]
-            };
-        });
-
-        data.sort((a, b) => b.qtySold - a.qtySold);
+        // Unsold active items stay in the list at 0; inactive ones only appear if they were sold.
+        const data = buildSalesQtyRows(items.filter(item => item.active || qtyByItem.has(item.id)), qtyByItem);
         return { statusCode: 0, data };
     } catch (error) {
         console.error("Error in getLowVelocityItems:", error.message);
-        return { statusCode: 1, message: error.message };
-    }
-}
-
-async function getDeadStockItems(req) {
-    try {
-        const oneYearAgo = new Date();
-        oneYearAgo.setDate(oneYearAgo.getDate() - 365);
-
-        const posItems = await prisma.posItems.findMany({
-            where: { Pos: { date: { gte: oneYearAgo }, isCancel: false } },
-            select: { itemId: true }
-        });
-
-        const deliveryItems = await prisma.salesDeliveryItems.findMany({
-            where: { SalesDelivery: { date: { gte: oneYearAgo }, isDeleted: false, status: "APPROVED" } },
-            select: { itemId: true }
-        });
-
-        const soldItemIds = new Set([
-            ...posItems.map(p => p.itemId),
-            ...deliveryItems.map(d => d.itemId)
-        ].filter(Boolean));
-
-        const stockItems = await prisma.stock.findMany({
-            where: { qty: { gt: 0 } },
-            select: { itemId: true }
-        });
-
-        const { itemCategory } = req.query;
-        const itemsWithStockIds = new Set(stockItems.map(s => s.itemId).filter(Boolean));
-        const deadStockIds = [...itemsWithStockIds].filter(id => !soldItemIds.has(id));
-
-        const itemWhere = { id: { in: deadStockIds }, active: true };
-        if (itemCategory === 'LEGACY') itemWhere.isLegacy = true;
-        if (itemCategory === 'NEW') itemWhere.isLegacy = false;
-
-        const items = await prisma.item.findMany({
-            where: itemWhere,
-            include: {
-                MainCategory: true,
-                Stock: {
-                    where: { qty: { gt: 0 } },
-                    orderBy: { createdAt: 'asc' },
-                    take: 1
-                }
-            }
-        });
-
-        const now = new Date();
-        const data = items.map(item => {
-            const oldestStock = item.Stock?.[0];
-            const createdAt = oldestStock?.createdAt ? new Date(oldestStock.createdAt) : now;
-            const diffTime = Math.abs(now - createdAt);
-            const aging = Math.floor(diffTime / (1000 * 60 * 60 * 24));
-
-            return {
-                itemGroup: item.MainCategory?.name || 'Uncategorized',
-                itemName: item.name || 'Unknown',
-                docId: item.code || String(item.id),
-                aging: aging
-            };
-        });
-
-        data.sort((a, b) => b.aging - a.aging);
-        return { statusCode: 0, data };
-    } catch (error) {
-        console.error("Error in getDeadStockItems:", error.message);
         return { statusCode: 1, message: error.message };
     }
 }
@@ -1576,6 +1495,5 @@ export {
     getMonthlySalesTable,
     getWeeklySalesTable,
     getSlowMovement,
-    getLowVelocityItems,
-    getDeadStockItems
+    getLowVelocityItems
 };

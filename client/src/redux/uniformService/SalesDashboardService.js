@@ -386,19 +386,6 @@ const salesDashboardApi = createApi({
       },
       providesTags: ["salesDashboardApi"],
     }),
-    getDeadStock: builder.query({
-      query: ({ params }) => {
-        return {
-          url: SALES_DASHBOARD_API + "/deadStock",
-          method: "GET",
-          headers: {
-            "Content-type": "application/json; charset=UTF-8",
-          },
-          params,
-        };
-      },
-      providesTags: ["salesDashboardApi"],
-    }),
 
   }),
 });
@@ -423,7 +410,6 @@ export const {
 
   useGetSlowMovingItemsQuery,
   useGetSlowMovingItemsByVelocityQuery,
-  useGetDeadStockQuery,
 
   useGetTopTenCustomerQuery,
   useGetTopTenCustomerMonthQuery,

@@ -782,7 +782,7 @@ export default function Form({ onSuccess, onClose, editId, deleteId, deleteLabel
     },
     {
       header: "Sales Price",
-      accessor: (item) => item.isLegacy ? item.ItemPriceList[0].salesPrice : "--",
+      accessor: (item) => item.isLegacy ? item.ItemPriceList?.[0]?.salesPrice : "--",
       className: "font-medium text-gray-900  text-right w-[150px]  py-1  px-2",
     },
     // {
@@ -1887,6 +1887,7 @@ export default function Form({ onSuccess, onClose, editId, deleteId, deleteLabel
         onDelete={handleDelete}
         printData={handlePrintReport}
         itemsPerPage={15}
+        enableExcel={true}
       />
 
       {form && (

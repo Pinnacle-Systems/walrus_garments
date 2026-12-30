@@ -1,7 +1,10 @@
 import { useState } from "react";
 import { usePermissionForUsers } from "../../Basic/components/HasPermission";
 import { FaChevronLeft, FaChevronRight, FaStepBackward, FaStepForward } from "react-icons/fa";
+import { FaFileExcel } from "react-icons/fa";
 import { childRecordCount } from "../../Inputs";
+import { exportRowsToExcel } from "../../Utils/excelHelper";
+import { buildItemExportRows } from "./itemMasterExport";
 
 export const Reports = ({
     columns,
@@ -15,7 +18,8 @@ export const Reports = ({
     width,
     childRecordLabel = "",
     heightClass = "h-[calc(100%-0.75rem)]",
-    printData
+    printData,
+    enableExcel = false
 }) => {
 
     const [currentPage, setCurrentPage] = useState(1);
@@ -79,6 +83,17 @@ export const Reports = ({
                         <option value={500}>500</option>
 
                     </select>
+                    {enableExcel && (
+                        <button
+                            type="button"
+                            onClick={() => exportRowsToExcel(buildItemExportRows(filteredData), "Item_Master")}
+                            disabled={!filteredData.length}
+                            className="ml-2 px-2 py-0.5 text-sm bg-green-600 text-white rounded hover:bg-green-700 transition flex items-center gap-1 disabled:opacity-50 disabled:cursor-not-allowed"
+                        >
+                            <FaFileExcel />
+                            Export
+                        </button>
+                    )}
                 </div>
                 <div className="flex gap-1">
                     <button

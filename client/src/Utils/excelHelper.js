@@ -28,6 +28,29 @@ export const exportFileToCsv = (company, excelData, fileName, companyName) => {
 
 };
 
+// rows: array of plain objects that all share the same keys (keys become the header row).
+export const exportRowsToExcel = (rows, fileName, sheetName = "Sheet1") => {
+    if (!rows?.length) return;
+
+    const headers = Object.keys(rows[0]);
+    const ws = utils.json_to_sheet(rows, { header: headers });
+
+    headers.forEach((_, colIndex) => {
+        const headerCell = ws[utils.encode_cell({ r: 0, c: colIndex })];
+        headerCell.s = { font: { bold: true }, fill: { fgColor: { rgb: "D1D5DE" } } };
+    });
+    ws["!cols"] = headers.map((header) => ({
+        wch: Math.min(
+            50,
+            rows.reduce((max, row) => Math.max(max, String(row[header] ?? "").length), header.length) + 2
+        ),
+    }));
+
+    const wb = utils.book_new();
+    utils.book_append_sheet(wb, ws, sheetName);
+    writeFile(wb, `${fileName} ${moment(new Date()).format("hh-mm A DD-MM-YYYY")}.xlsx`);
+};
+
 const getAlphabetsFromString = (s) => s.replace(/[^a-zA-Z]/g, '');
 const getNumericFromString = (s) => parseInt(s.match(/\d+/), 10);
 
