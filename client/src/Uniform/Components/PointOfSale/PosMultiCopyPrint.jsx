@@ -14,6 +14,7 @@ import moment from "moment";
 import BarcodeGenerator from "../BarcodeGenerator";
 import { useMemo } from "react";
 import { qr } from "mathjs";
+import { getOfferLineDetails, getTotalOfferSavings } from "../../../printing/offer-line-details";
 
 const tw = createTw({
   theme: {
@@ -82,6 +83,7 @@ const PosMultiCopyPrint = ({
         : acc,
     0,
   );
+  const totalSavings = getTotalOfferSavings(items);
   const totalOfferReversal = items.reduce(
     (acc, item) => acc + (parseFloat(item.offerReversal) || 0),
     0,
@@ -221,6 +223,7 @@ const PosMultiCopyPrint = ({
           parseFloat(item.qty || 0) * parseFloat(item.price || item.rate || 0);
         const hasSize = item?.Size?.name || item?.sizeName;
         const hasColor = item?.Color?.name || item?.colorName;
+        const offer = getOfferLineDetails(item);
 
         return (
           <View key={index} style={tw("flex flex-col mb-2")}>
@@ -251,6 +254,11 @@ const PosMultiCopyPrint = ({
                 {rowTotal.toFixed(0)}
               </Text>
             </View>
+            {offer && (
+              <Text style={tw("text-xxs")}>
+                {`Price: ${offer.regularPrice.toFixed(2)}  Offer: ${offer.offerPrice.toFixed(2)}`}
+              </Text>
+            )}
           </View>
         );
       })}
@@ -429,6 +437,15 @@ const PosMultiCopyPrint = ({
           )}
         </View>
       </View>
+
+      {totalSavings > 0 && (
+        <>
+          <View style={styles.dottedLine} />
+          <Text style={tw("text-xs font-bold text-center")}>
+            {`TOTAL SAVINGS Rs. ${totalSavings.toFixed(2)}`}
+          </Text>
+        </>
+      )}
 
       <View style={styles.dottedLine} />
 

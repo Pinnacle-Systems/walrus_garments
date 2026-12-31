@@ -1,4 +1,5 @@
 import { buildReceiptInstructions, shouldOpenCashDrawer } from './build-receipt-instructions';
+import { generateDosReceiptText } from '../Uniform/Components/PointOfSale/POsDosPrinter';
 
 const basePrintPayload = {
   docId: 'INV-1001',
@@ -12,14 +13,15 @@ const basePrintPayload = {
   summary: { subtotal: 1900, tax: 300, discount: 100, total: 2200 },
   branchData: { branchName: 'Walrus Garments - MG Road', address: '123 MG Road', gstNo: '29ABCDE1234F1Z5' },
   returnReferences: [],
+  additionalCharges: 0,
 };
 
 describe('buildReceiptInstructions - full variant', () => {
   it('includes item rows, totals, and payment breakdown instructions', () => {
     const instructions = buildReceiptInstructions(basePrintPayload, { variant: 'full' });
 
-    expect(instructions.some((i) => i.type === 'text' && i.value === 'T-Shirt' && i.bold)).toBe(true);
-    expect(instructions.some((i) => i.type === 'text' && i.value === 'Jeans' && i.bold)).toBe(true);
+    expect(instructions.some((i) => i.type === 'text' && i.value === '1 T-Shirt' && i.bold)).toBe(true);
+    expect(instructions.some((i) => i.type === 'text' && i.value === '2 Jeans' && i.bold)).toBe(true);
     expect(instructions.some((i) => i.type === 'leftRight' && i.left === 'Grand Total :')).toBe(true);
     expect(instructions.some((i) => i.type === 'leftRight' && i.left === 'Cash Paid :')).toBe(true);
     expect(instructions.some((i) => i.type === 'leftRight' && i.left === 'UPI / GPay :')).toBe(true);
@@ -27,29 +29,27 @@ describe('buildReceiptInstructions - full variant', () => {
     expect(instructions.some((i) => i.type === 'cut')).toBe(true);
   });
 
-  it('prints a two-row "Item" / "Qty Rate Amount" header before the item list', () => {
+  it('prints a two-row "# Item Name" / "Qty Price Amount" header before the item list', () => {
     const instructions = buildReceiptInstructions(basePrintPayload, { variant: 'full' });
 
-    const itemHeaderIndex = instructions.findIndex((i) => i.type === 'text' && i.value === 'Item');
+    const itemHeaderIndex = instructions.findIndex((i) => i.type === 'text' && i.value === '# Item Name');
     expect(itemHeaderIndex).toBeGreaterThan(-1);
     expect(instructions[itemHeaderIndex].bold).toBe(true);
 
     const columnsHeader = instructions[itemHeaderIndex + 1];
-    expect(columnsHeader.type).toBe('text');
-    expect(columnsHeader.bold).toBe(true);
-    expect(columnsHeader.value).toMatch(/^Qty\s+Rate\s+Amount$/);
+    expect(columnsHeader).toEqual({ type: 'leftRight', left: '  Qty             Price', right: 'Amount', bold: true });
 
     // Header sits between separator lines, ahead of the first item name.
     expect(instructions[itemHeaderIndex - 1]).toEqual({ type: 'line' });
     expect(instructions[itemHeaderIndex + 2]).toEqual({ type: 'line' });
-    const shirtIndex = instructions.findIndex((i) => i.type === 'text' && i.value === 'T-Shirt');
+    const shirtIndex = instructions.findIndex((i) => i.type === 'text' && i.value === '1 T-Shirt');
     expect(shirtIndex).toBeGreaterThan(itemHeaderIndex + 2);
   });
 
   it('prints the item name on its own bold line, size/color next, then qty/rate/amount', () => {
     const instructions = buildReceiptInstructions(basePrintPayload, { variant: 'full' });
 
-    const shirtIndex = instructions.findIndex((i) => i.type === 'text' && i.value === 'T-Shirt');
+    const shirtIndex = instructions.findIndex((i) => i.type === 'text' && i.value === '1 T-Shirt');
     expect(shirtIndex).toBeGreaterThan(-1);
     expect(instructions[shirtIndex].bold).toBe(true);
 
@@ -57,18 +57,13 @@ describe('buildReceiptInstructions - full variant', () => {
     // "<size> Size, <color> Color".
     expect(instructions[shirtIndex + 1]).toEqual({ type: 'text', value: 'M Size, Red Color' });
 
-    // Values row is a plain (non-bold) 'text' line - not 'leftRight' - so
-    // the agent's word-wrap only ever breaks at spaces, meaning the
-    // Qty/Rate/Amount numbers can never be truncated mid-value the way
-    // leftRight's left-side truncation could on narrow paper (see the
-    // comment in build-receipt-instructions.js).
     const shirtValues = instructions[shirtIndex + 2];
-    expect(shirtValues).toEqual({ type: 'text', value: '2            500.00        1000.00' });
+    expect(shirtValues).toEqual({ type: 'leftRight', left: '  2Pcs            500.00', right: '1000.00' });
     expect(shirtValues.bold).toBeUndefined();
 
     // Jeans has no size/color, so its values row follows the name directly.
-    const jeansIndex = instructions.findIndex((i) => i.type === 'text' && i.value === 'Jeans');
-    expect(instructions[jeansIndex + 1]).toEqual({ type: 'text', value: '1            1200.00       1200.00' });
+    const jeansIndex = instructions.findIndex((i) => i.type === 'text' && i.value === '2 Jeans');
+    expect(instructions[jeansIndex + 1]).toEqual({ type: 'leftRight', left: '  1Pcs            1200.00', right: '1200.00' });
 
     // No standalone right-aligned qty/rate/amt text rows remain.
     expect(instructions.some((i) => i.type === 'text' && i.align === 'right' && /^\d+\s{5}\d+\s{5}\d+$/.test(i.value || ''))).toBe(false);
@@ -77,11 +72,11 @@ describe('buildReceiptInstructions - full variant', () => {
   it('separates consecutive items with a blank line, without a blank after the last item', () => {
     const instructions = buildReceiptInstructions(basePrintPayload, { variant: 'full' });
 
-    const shirtIndex = instructions.findIndex((i) => i.type === 'text' && i.value === 'T-Shirt');
+    const shirtIndex = instructions.findIndex((i) => i.type === 'text' && i.value === '1 T-Shirt');
     // name, size/color, values, blank
     expect(instructions[shirtIndex + 3]).toEqual({ type: 'blank' });
 
-    const jeansIndex = instructions.findIndex((i) => i.type === 'text' && i.value === 'Jeans');
+    const jeansIndex = instructions.findIndex((i) => i.type === 'text' && i.value === '2 Jeans');
     // name, values, then straight into the closing separator line (no size/color, no trailing blank).
     expect(instructions[jeansIndex + 2]).toEqual({ type: 'line' });
   });
@@ -153,7 +148,7 @@ describe('buildReceiptInstructions - summarySlip variant', () => {
 
   it('includes total quantity', () => {
     const instructions = buildReceiptInstructions(unpaidPayload, { variant: 'summarySlip' });
-    expect(instructions.some((i) => i.type === 'text' && i.value === '5')).toBe(true);
+    expect(instructions.some((i) => i.type === 'leftRight' && i.left === '5')).toBe(true);
   });
 
   it('does not include item rows', () => {
@@ -163,9 +158,10 @@ describe('buildReceiptInstructions - summarySlip variant', () => {
     expect(values.some((v) => v.includes('Jeans'))).toBe(false);
   });
 
-  it('does not include totals or payment breakdown', () => {
+  it('does not include tax totals or payment breakdown', () => {
     const instructions = buildReceiptInstructions(unpaidPayload, { variant: 'summarySlip' });
-    expect(instructions.some((i) => i.type === 'leftRight')).toBe(false);
+    expect(instructions.some((i) => i.value === 'PAYMENT BREAKDOWN')).toBe(false);
+    expect(instructions.some((i) => /CGST|SGST|Cash Paid|Total Payable|Grand Total/.test(i.left || ''))).toBe(false);
   });
 
   it('never includes openDrawer, even with openCashDrawer true and positive cash', () => {
@@ -193,5 +189,44 @@ describe('shouldOpenCashDrawer', () => {
 
   it('returns false if openCashDrawer is true but cash collection is zero', () => {
     expect(shouldOpenCashDrawer({ payments: { cash: 0 } }, { openCashDrawer: true })).toBe(false);
+  });
+});
+
+describe('offer savings', () => {
+  const offerItem = { itemName: 'T-Shirt', qty: 2, price: 400, salesPrice: 500, priceType: 'offerPrice' };
+  const plainItem = { itemName: 'Jeans', qty: 1, price: 1200, salesPrice: 1200, priceType: 'SalesPrice' };
+  const build = (items) => buildReceiptInstructions({ ...basePrintPayload, items }, { variant: 'full' });
+  const savingsLines = (instructions) =>
+    instructions.filter((i) => /You Save|Offer: |TOTAL SAVINGS/.test(i.left || i.value || ''));
+
+  it('prints price, offer price and bill saving for offer items only', () => {
+    expect(savingsLines(build([offerItem, plainItem]))).toEqual([
+      { type: 'text', value: '  Price: 500.00  Offer: 400.00' },
+      { type: 'text', value: 'TOTAL SAVINGS Rs. 200.00', align: 'center', bold: true },
+    ]);
+  });
+
+  it('prints the same lines for a reprinted (saved) bill', () => {
+    const saved = { itemName: 'T-Shirt', qty: '2', price: '400', originalSalesPrice: 500, priceType: 'offerPrice' };
+    expect(savingsLines(build([saved]))).toEqual(savingsLines(build([offerItem])));
+  });
+
+  it('sums savings over several offer items', () => {
+    const second = { ...offerItem, qty: 1, price: 449.5 };
+    expect(savingsLines(build([offerItem, second])).pop().value).toBe('TOTAL SAVINGS Rs. 250.50');
+  });
+
+  it('prints nothing for no offer, returned items, or a missing original price', () => {
+    expect(savingsLines(build([plainItem]))).toEqual([]);
+    expect(savingsLines(build([{ ...offerItem, isReturn: true }, plainItem]))).toEqual([]);
+    expect(savingsLines(build([{ ...offerItem, salesPrice: undefined, originalSalesPrice: null }]))).toEqual([]);
+  });
+
+  it.each([40, 32])('fits offer lines in the %i-column DOS receipt', (columns) => {
+    const text = generateDosReceiptText({ ...basePrintPayload, items: [offerItem, plainItem] }, columns);
+    const lines = text.split('\n');
+    expect(text).toContain('Price: 500.00 Offer: 400.00');
+    expect(text).toContain('TOTAL SAVINGS Rs. 200.00');
+    expect(lines.filter((l) => /You Save|Offer: |TOTAL SAVINGS/.test(l)).every((l) => l.length <= columns)).toBe(true);
   });
 });

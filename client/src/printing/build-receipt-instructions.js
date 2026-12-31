@@ -1,3 +1,5 @@
+import { getOfferLineDetails, getTotalOfferSavings } from './offer-line-details';
+
 /**
  * Converts POS invoice print data into generic receipt print instructions
  * for the local print agent. Web POS never sends raw ESC/POS commands —
@@ -186,6 +188,11 @@ function buildFullReceiptInstructions(printPayload, options = {}) {
       right: rowTotal.toFixed(2),
     });
 
+    const offer = getOfferLineDetails(item);
+    if (offer) {
+      instructions.push({ type: 'text', value: `  Price: ${offer.regularPrice.toFixed(2)}  Offer: ${offer.offerPrice.toFixed(2)}` });
+    }
+
     if (index < items.length - 1) {
       instructions.push({ type: 'blank' });
     }
@@ -287,6 +294,12 @@ function buildFullReceiptInstructions(printPayload, options = {}) {
       right: `Rs. 0.00`,
       bold: true,
     });
+  }
+
+  const totalSavings = getTotalOfferSavings(items);
+  if (totalSavings > 0) {
+    instructions.push({ type: 'line' });
+    instructions.push({ type: 'text', value: `TOTAL SAVINGS Rs. ${totalSavings.toFixed(2)}`, align: 'center', bold: true });
   }
 
 

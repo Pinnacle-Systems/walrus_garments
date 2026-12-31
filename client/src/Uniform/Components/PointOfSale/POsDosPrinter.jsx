@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { Printer, RefreshCw, Smartphone, Monitor } from 'lucide-react';
 import moment from 'moment';
+import { getOfferLineDetails, getTotalOfferSavings } from '../../../printing/offer-line-details';
 
 // --- Monospace Align & Padding Helpers ---
 const padRight = (str, len) => {
@@ -170,6 +171,12 @@ export const generateDosReceiptText = (printData, columnsCount = 40) => {
                 tableWidths
             )
         );
+
+        const offer = getOfferLineDetails(item);
+        if (offer) {
+            wrapText(`Price: ${offer.regularPrice.toFixed(2)} Offer: ${offer.offerPrice.toFixed(2)}`, columnsCount)
+                .forEach(ln => lines.push(padRight(ln, columnsCount)));
+        }
     });
     lines.push(singleLine);
 
@@ -189,6 +196,11 @@ export const generateDosReceiptText = (printData, columnsCount = 40) => {
     
     lines.push(singleLine);
     lines.push(padRight(`GRAND TOTAL : ` + padLeft(`Rs. ${summary.total.toFixed(0)}`, columnsCount - 14), columnsCount));
+    const totalSavings = getTotalOfferSavings(items);
+    if (totalSavings > 0) {
+        lines.push(singleLine);
+        lines.push(padCenter(`TOTAL SAVINGS Rs. ${totalSavings.toFixed(2)}`, columnsCount));
+    }
     lines.push(doubleLine);
 
     // 6. Payment breakdown
