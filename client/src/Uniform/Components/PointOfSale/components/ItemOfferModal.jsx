@@ -25,6 +25,7 @@ const ItemOfferModal = ({
     getItemApplicableOffers,
     selectedOffersByRow,
     onSelectOffer,
+    isOfferLocked = false,
     Swal
 }) => {
 
@@ -66,6 +67,17 @@ const ItemOfferModal = ({
                                 <p className="text-[10px] font-medium text-slate-400">No original offer was applied to this returned item.</p>
                             )}
                         </div>
+                    ) : isOfferLocked ? (
+                        <div className="py-16 text-center">
+                            <div className="w-16 h-16 bg-slate-50 border border-slate-100 rounded-full flex items-center justify-center mx-auto mb-4">
+                                <RotateCcw className="text-slate-400" size={32} />
+                            </div>
+                            <h3 className="text-xs font-black text-slate-800 uppercase tracking-widest mb-1">Same Offer As Returned Item</h3>
+                            {selectedItemForOffers?.appliedOfferName && (
+                                <p className="text-[12px] font-black text-indigo-700 uppercase tracking-tight mt-3">{selectedItemForOffers.appliedOfferName}</p>
+                            )}
+                            <p className="text-[10px] font-medium text-slate-500 mt-1">This exchange item keeps the returned item's price. Offers can be changed only on the extra quantity.</p>
+                        </div>
                     ) : getItemApplicableOffers(selectedItemForOffers).length > 0 ? (
                         <div className="overflow-hidden rounded-xl border border-slate-200 shadow-sm">
                             <table className="w-full text-left border-collapse">
@@ -81,7 +93,10 @@ const ItemOfferModal = ({
                                 <tbody className="divide-y divide-slate-100">
                                     {getItemApplicableOffers(selectedItemForOffers).map((off, idx) => {
                                         const activeItemKey = selectedItemForOffers ? `${selectedItemForOffers.itemId || selectedItemForOffers.id}-${selectedItemForOffers.sizeId || 0}-${selectedItemForOffers.colorId || 0}-${selectedItemForOffers.barcodeType || ''}` : null;
-                                        const isOfferSelected = activeItemKey && selectedOffersByRow[activeItemKey] === off.id;
+                                        const selection = activeItemKey ? selectedOffersByRow[activeItemKey] : undefined;
+                                        // Nothing chosen yet: an offer applied automatically must still be removable
+                                        const isOfferSelected = activeItemKey && (selection === off.id ||
+                                            (selection === undefined && !!selectedItemForOffers.appliedOfferName && String(selectedItemForOffers.appliedOfferId) === String(off.id)));
 
                                         return (
                                             <tr key={idx} className={`group hover:bg-indigo-50/30 transition-colors ${isOfferSelected ? 'bg-indigo-50/50' : ''}`}>

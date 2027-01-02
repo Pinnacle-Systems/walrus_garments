@@ -541,6 +541,81 @@ export const areRulesSatisfiedForItems = (offer, items) => {
     return offer.OfferRule?.[0]?.logic === 'OR' ? results.some(r => r) : results.every(r => r);
 };
 
+const isSameVariant = (a, b) =>
+    String(a.itemId || a.id) === String(b.itemId || b.id) &&
+    String(a.sizeId || 0) === String(b.sizeId || 0) &&
+    String(a.colorId || 0) === String(b.colorId || 0) &&
+    (!a.barcode || !b.barcode || String(a.barcode) === String(b.barcode));
+
+/**
+ * Finds the returned row whose offer price an exchange row must keep: same item and
+ * variant, returned with a saved offer, and not exceeding the returned quantity.
+ * Returns null when the row is not locked and normal offer selection applies.
+ */
+export const getLockedExchangeReturn = (item, cart) => {
+    if (!item?.isExchangeItem || item.isReturn) return null;
+    return (cart || []).find(r =>
+        r.isReturn &&
+        r.appliedOfferSnapshot &&
+        isSameVariant(r, item) &&
+        (parseFloat(item.qty) || 0) <= (parseFloat(r.qty) || 0)
+    ) || null;
+};
+
+/**
+ * After a returned quantity changes, keeps the exchange row filled up to that quantity and
+ * the rest in the extra (non-exchange) row. Total quantity taken by the customer is unchanged.
+ * @param {(qty: number, row: Object) => Array} allocate - Builds fulfillments for a row's new qty.
+ */
+export const rebalanceExchangeQty = (cart, returnItem, allocate) => {
+    const returnQty = parseFloat(returnItem?.qty) || 0;
+    if (returnQty <= 0 || !(returnItem.originalOfferId || returnItem.appliedOfferSnapshot)) return cart;
+
+    const exchange = cart.find(i => !i.isReturn && i.isExchangeItem && isSameVariant(i, returnItem));
+    if (!exchange) return cart;
+    const extra = cart.find(i => !i.isReturn && !i.isExchangeItem && isSameVariant(i, returnItem));
+
+    const exchangeQty = parseFloat(exchange.qty) || 0;
+    const totalQty = exchangeQty + (parseFloat(extra?.qty) || 0);
+    const nextExchangeQty = Math.min(totalQty, returnQty);
+    const nextExtraQty = totalQty - nextExchangeQty;
+    if (nextExchangeQty === exchangeQty) return cart;
+
+    const withQty = (row, qty) => ({ ...row, qty, fulfillments: allocate(qty, row) });
+    const next = cart
+        .filter(row => row !== extra || nextExtraQty > 0)
+        .map(row => {
+            if (row === exchange) return withQty(row, nextExchangeQty);
+            if (row === extra) return withQty(row, nextExtraQty);
+            return row;
+        });
+    if (!extra && nextExtraQty > 0) next.unshift(withQty({ ...exchange, isExchangeItem: false }, nextExtraQty));
+    return next;
+};
+
+/**
+ * Restores the offer inputs of a saved row when a bill is reopened. For returned rows the sold
+ * quantity and pre-offer price exist only in the offer snapshot; the saved `price` is already
+ * the price the customer paid.
+ */
+export const getReopenedOfferValues = (item, snapshot) => {
+    const values = {
+        originalQty: parseFloat(item.qty || 0),
+        originalPrice: parseFloat(item.price || 0),
+        originalSalesPrice: item.originalSalesPrice
+    };
+    if (!item.isReturn) return values;
+
+    const sold = snapshot?.inScopeItems?.find(i => (i.itemId || i.id) === item.itemId);
+    if (!sold) return values;
+
+    return {
+        ...values,
+        originalQty: parseFloat(sold.qty || 0),
+        originalSalesPrice: parseFloat(sold.salesPrice || sold.price || 0) || item.originalSalesPrice
+    };
+};
+
 export const calculateExchangeCartWithOffers = (cart, activeOffers, selectedOffersByRow) => {
     if (!cart?.length) return cart;
 
@@ -552,7 +627,27 @@ export const calculateExchangeCartWithOffers = (cart, activeOffers, selectedOffe
     const computed = cart.map(item => {
         const cartKey = `${item.itemId || item.id}-${item.sizeId || 0}-${item.colorId || 0}-${item.barcodeType || ''}`;
 
-        let rowOfferId = selectedOffersByRow[cartKey] || item.originalOfferId;
+        // A like-for-like exchange keeps the returned item's offer, whatever is selected for the extra row
+        const lockedReturn = getLockedExchangeReturn(item, returnItems);
+
+        // null (not undefined) means the user removed the offer: keep the normal price
+        // instead of auto-matching or inheriting an offer again.
+        if (!item.isReturn && !lockedReturn && selectedOffersByRow[cartKey] === null) {
+            return {
+                ...item,
+                priceType: 'SalesPrice',
+                price: parseFloat(item.originalSalesPrice || item.price || item.salesPrice || 0),
+                appliedOfferName: null,
+                appliedOfferId: null,
+                appliedOfferSnapshot: null,
+                offerReversal: 0,
+                offerReapplied: 0
+            };
+        }
+
+        let rowOfferId = lockedReturn
+            ? (lockedReturn.originalOfferId || lockedReturn.appliedOfferSnapshot.id)
+            : (selectedOffersByRow[cartKey] || item.originalOfferId);
 
         console.log({
             selectedOffersByRow,
@@ -638,13 +733,13 @@ export const calculateExchangeCartWithOffers = (cart, activeOffers, selectedOffe
 
         const selectedOffer = item.isReturn
             ? item.appliedOfferSnapshot
-            : (item.appliedOfferSnapshot || activeOffers.find(o => String(o.id) === String(rowOfferId)));
+            : (lockedReturn?.appliedOfferSnapshot || item.appliedOfferSnapshot || activeOffers.find(o => String(o.id) === String(rowOfferId)));
 
 
         console.log(selectedOffer, "selectedOffer")
 
         // For return items, we use the snapshot/original offer and DO NOT validate if it's currently active.
-        if (!selectedOffer || (!item.isReturn && !isOfferDateValid(selectedOffer))) {
+        if (!selectedOffer || (!item.isReturn && !lockedReturn && !isOfferDateValid(selectedOffer))) {
             return {
                 ...item,
                 priceType: 'SalesPrice',
@@ -855,6 +950,8 @@ export const calculateExchangeCartWithOffers = (cart, activeOffers, selectedOffe
             } else {
             }
         }
+
+        if (lockedReturn) currentItemPrice = parseFloat(lockedReturn.originalPrice || lockedReturn.price || 0);
 
         let finalAppliedOfferName = appliedOfferName;
         let finalAppliedOfferId = selectedOffer ? selectedOffer.id : null;

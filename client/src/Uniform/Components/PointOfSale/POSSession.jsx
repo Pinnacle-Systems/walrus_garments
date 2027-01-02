@@ -49,7 +49,7 @@ import StockLocationModal from './components/StockLocationModal';
 import { useGetcollectionsQuery } from '../../../redux/uniformService/CollectionsService';
 import { useGetRolesQuery } from '../../../redux/services/RolesMasterService';
 import secureLocalStorage from 'react-secure-storage';
-import { calculateCartWithOffers, calculateExchangeCartWithOffers, getPotentialOffers, getPotentialExchangeOffers, getItemApplicableOffers as getItemApplicableOffersHelper } from '../../../Utils/offerEngine';
+import { calculateCartWithOffers, calculateExchangeCartWithOffers, getPotentialOffers, getPotentialExchangeOffers, getItemApplicableOffers as getItemApplicableOffersHelper, getLockedExchangeReturn, rebalanceExchangeQty, getReopenedOfferValues } from '../../../Utils/offerEngine';
 
 const POSSession = ({ isActive = true, tabId, onCartUpdate, globalReservedStock = {}, initialEditSaleId = null, onGoToReports, autoOpenPayment = false }) => {
 
@@ -329,11 +329,13 @@ const POSSession = ({ isActive = true, tabId, onCartUpdate, globalReservedStock 
                 const offerId = nextSel[key];
                 if (!offerId) return;
 
-                // Find the corresponding item in the cart
-                const cartItem = cart.find(item => {
+                // Find the corresponding item in the cart. Return/exchange rows can share the key,
+                // but the selection belongs to the extra (selectable) row.
+                const matchingRows = cart.filter(item => {
                     const cartKey = `${item.itemId || item.id}-${item.sizeId || 0}-${item.colorId || 0}-${item.barcodeType || ''}`;
                     return cartKey === key;
                 });
+                const cartItem = matchingRows.find(item => !item.isReturn && !item.isExchangeItem) || matchingRows[0];
 
                 if (!cartItem) {
                     // Item no longer exists in cart, remove it
@@ -459,20 +461,13 @@ const POSSession = ({ isActive = true, tabId, onCartUpdate, globalReservedStock 
                 ? JSON.parse(item.appliedOfferSnapshot)
                 : item.appliedOfferSnapshot;
 
-            let originalQty = parseFloat(item.qty || 0);
-            let originalPrice = parseFloat(item.price || 0);
-            if (item.isReturn && parsedSnapshot?.inScopeItems) {
-                const snapItem = parsedSnapshot.inScopeItems.find(i => (i.itemId || i.id) === item.itemId);
-                if (snapItem) {
-                    originalQty = parseFloat(snapItem.qty || 0);
-                    originalPrice = parseFloat(snapItem.price || snapItem.salesPrice || 0);
-                }
-            }
+            const { originalQty, originalPrice, originalSalesPrice } = getReopenedOfferValues(item, parsedSnapshot);
 
             return {
                 ...item,
                 id: item.itemId,
-                salesPrice: parseFloat(item.originalSalesPrice || item.price),
+                salesPrice: parseFloat(originalSalesPrice || item.price),
+                originalSalesPrice,
                 price: parseFloat(item.price),
                 originalPrice: originalPrice,
                 qty: parseFloat(item.qty),
@@ -1041,6 +1036,7 @@ const POSSession = ({ isActive = true, tabId, onCartUpdate, globalReservedStock 
                 }
                 const updatedFulfillments = allocateStock(newQty, item.stockDetails, retailStoreId);
                 nextCart[itemIndex] = { ...item, qty: newQty, fulfillments: updatedFulfillments };
+                nextCart = rebalanceExchangeQty(nextCart, nextCart[itemIndex], (qty, row) => allocateStock(qty, row.stockDetails, retailStoreId));
             } else {
                 newQty = isDirect ? (value === "" ? "" : Math.max(1, parseFloat(value) || 0)) : Math.max(1, (parseFloat(item.qty) || 0) + (parseFloat(value) || 0));
 
@@ -1928,6 +1924,7 @@ const POSSession = ({ isActive = true, tabId, onCartUpdate, globalReservedStock 
                 getItemApplicableOffers={getItemApplicableOffers}
                 selectedOffersByRow={selectedOffersByRow}
                 onSelectOffer={handleSelectOfferForItem}
+                isOfferLocked={!!getLockedExchangeReturn(selectedItemForOffers, cart)}
                 Swal={Swal}
             />
 
